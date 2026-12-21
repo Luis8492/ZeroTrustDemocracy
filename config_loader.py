@@ -48,16 +48,6 @@ def available_municipalities() -> set[str]:
     return names
 
 
-def load_global() -> dict:
-    """Load global application configuration."""
-    config_path = _resolve_global_config_path()
-    if not config_path.exists():
-        return {}
-    with open(config_path, 'r', encoding='utf-8') as f:
-        data = yaml.safe_load(f)
-    return data or {}
-
-
 def load(municipality: str):
     if municipality not in available_municipalities():
         raise ValueError(f"Unsupported municipality: {municipality}")
@@ -93,25 +83,6 @@ def load_for_fetcher(municipality: str, fetcher_name: str) -> dict:
     merged = {k: v for k, v in data.items() if k != 'fetchers'}
     merged.update(overrides)
     return merged
-
-
-def _resolve_global_config_path() -> Path:
-    config_path_env = os.getenv('CONFIG_PATH')
-    candidates = []
-    if config_path_env:
-        candidates.append(Path(config_path_env).expanduser())
-
-    config_dir_env = os.getenv('CONFIG_DIR')
-    if config_dir_env:
-        candidates.append(Path(config_dir_env).expanduser() / 'config.yaml')
-
-    candidates.append(base_dir / 'config.yaml')
-
-    for candidate in candidates:
-        if candidate.exists():
-            return candidate
-
-    return candidates[0]
 
 
 def _resolve_municipality_config_path(municipality: str) -> Path:

@@ -10,9 +10,9 @@ npm install
 npm run dev   # http://localhost:8001
 ```
 
-`vite.config.ts` の `server.proxy` 設定により、`/api/*` は `localhost:8000` の
-FastAPI バックエンドへフォワードされます。直接 `http://localhost:8000` を
-叩く場合は `.env.local` で `VITE_API_BASE` を上書きできます。
+データは静的 JSON (`/data/index.json` と `/data/meetings/*.json`) から読み込みます。
+開発時は `public/data/` が `/data` として配信されます。参照先は `VITE_DATA_BASE` で
+変更できます (`src/lib/config.ts`)。
 
 ## ビルド
 

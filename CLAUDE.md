@@ -37,8 +37,6 @@ pytest                                # run all
 pytest tests/test_sample_parser.py    # single file
 ```
 
-The legacy `app/feederAPI.py` (FastAPI) still exists and can be run with `python -m uvicorn app.feederAPI:app`, but the frontend no longer talks to it — production is fully static.
-
 ## Architecture
 
 ### Four-stage data pipeline
@@ -58,18 +56,17 @@ Plugin contents:
 - one or more **session sub-packages** (e.g. `committee/`, `regular/`), each containing `fetchers/` and `parsers/` packages
 - `base/` shared classes (kept in the framework, not duplicated): `BaseMinuteFetcher`, `BaseMinuteParser`
 
-Discovery: `app/municipal_modules/__init__.py:load_parsers_by_municipality()` and `load_fetchers_by_municipality()` import each top-level plugin package (bundled and from `MUNICIPAL_MODULES_PATH`) and read its `PARSERS` / `FETCHERS` dicts (falling back to scanning `parsers/` for legacy modules without explicit dicts). The set of municipalities the API accepts is derived at runtime by `config_loader.available_municipalities()` from `<name>/config/<name>.yaml` existence (and any `*.yaml` under `CONFIG_DIR`) — there is no hard-coded allowlist anywhere.
+Discovery: `app/municipal_modules/__init__.py:load_parsers_by_municipality()` and `load_fetchers_by_municipality()` import each top-level plugin package (bundled and from `MUNICIPAL_MODULES_PATH`) and read its `PARSERS` / `FETCHERS` dicts (falling back to scanning `parsers/` for legacy modules without explicit dicts). The set of available municipalities is derived at runtime by `config_loader.available_municipalities()` from `<name>/config/<name>.yaml` existence (and any `*.yaml` under `CONFIG_DIR`) — there is no hard-coded allowlist anywhere.
 
 Config resolution for a single fetcher: `config_loader.load_for_fetcher(municipality, fetcher_name)` merges the shared top-level fields with the per-session overrides under `fetchers.<FETCHER_NAME>`, returning a flat dict. The `BaseMinuteFetcher` constructor and the analyzer both use this helper.
 
 Minute/QA payload format (parser output, also stored as JSON strings in SQLite) is documented in `app/municipal_modules/base/README.md` — `mark` field `◆` denotes the questioner, `○` the chair, `◎` the respondent.
 
 ### Config resolution
-`config_loader.py` resolves config in this priority:
-1. `CONFIG_PATH` env var (absolute path to a global config YAML)
-2. `CONFIG_DIR` env var (looks for `config.yaml` and `<municipality>.yaml` under that dir, also `<municipality>/<municipality>.yaml` and `<municipality>/config/<municipality>.yaml`)
-3. Any plugin dir under `MUNICIPAL_MODULES_PATH`
-4. Repo-root `config.yaml` and bundled `app/municipal_modules/<m>/config/<m>.yaml`
+`config_loader.py` resolves a municipality's config YAML in this priority:
+1. `CONFIG_DIR` env var (looks for `<municipality>.yaml` under that dir, also `<municipality>/<municipality>.yaml`, `<municipality>/config/<municipality>.yaml` and `municipal_modules/<municipality>/config/<municipality>.yaml`)
+2. Any plugin dir under `MUNICIPAL_MODULES_PATH`
+3. Bundled `app/municipal_modules/<m>/config/<m>.yaml`
 
 When `CONFIG_DIR` matches an external dir, relative paths inside the YAML (`db_path`, `pii_files`, `raw_minutes_dir`, etc.) are resolved against `CONFIG_DIR` instead of the repo root.
 
@@ -95,5 +92,4 @@ SQLite, one file per assembly (e.g. `db/sample.db`). Schema is defined in two pl
 ## Notes when extending
 
 - New real assemblies should be added by **standing up a private operations repo** that consumes this framework as a submodule (see `docs/FORK_GUIDE.md` §A). The framework repo itself ships only the `sample` reference plugin — do not add real-assembly plugins here.
-- `app/feederAPI.py` does `sys.path.append(...)` to import `config_loader` from the repo root. Always launch the API from the repo root, not from inside `app/`.
 - On Windows, scripts that print Japanese need `PYTHONIOENCODING=utf-8` — otherwise CP932 mojibake.

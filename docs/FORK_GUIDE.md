@@ -177,7 +177,7 @@ FETCHERS = {
 ```
 
 これで `load_parsers_by_municipality()` / `load_fetchers_by_municipality()` が
-新議会を自動検出します。`app/fetch.py` や `app/feederAPI.py` への追加編集は
+新議会を自動検出します。`app/fetch.py` などフレームワーク側の追加編集は
 **不要**です。
 
 ## 4. PII リスト / 会派表を差し替え
@@ -206,14 +206,18 @@ python app/minute_analyzer.py --municipality <新議会>
 python app/fetch.py --municipality <新議会> --fetcher <FETCHER_NAME>
 ```
 
-## 7. API の動作確認
+## 7. 静的 JSON を出力して表示確認
 
 `config_loader.available_municipalities()` は `<新議会>/config/<新議会>.yaml` の
-存在を見て自動で API に組み込みます。
+存在を見て新議会を自動検出します。
 
 ```bash
-python -m uvicorn app.feederAPI:app --host 0.0.0.0 --port 8000
-curl 'http://localhost:8000/api/qa?municipality=<新議会>&uuid=...'
+python scripts/export_static_data.py --municipality <新議会>
+# → 既定では frontend/public/data/ に出力 (--out / EXPORT_OUTPUT_DIR で変更可)
+
+cd frontend
+npm install
+npm run dev   # http://localhost:8001 で表示を確認
 ```
 
 ## 8. フロントエンドのデフォルト議会名を差し替え
