@@ -35,6 +35,7 @@ npm run dev       # http://localhost:8001, serves frontend/public/data/* at /dat
 # Tests
 pytest                                # run all
 pytest tests/test_sample_parser.py    # single file
+cd frontend && npm test               # frontend unit tests (vitest)
 ```
 
 ## Architecture
@@ -42,8 +43,8 @@ pytest tests/test_sample_parser.py    # single file
 ### Four-stage data pipeline
 1. **Fetcher** (`app/fetch.py` → `<plugin>/fetchers/`): downloads raw text into `raw_minutes_dir` (default `app/raw_minutes/`, overridable via config YAML or `RAW_MINUTES_DIR` env), records URL + `fetcher` name + deterministic UUID in `minutes` table with `analyzed=0`. UUIDs are `uuid5(NAMESPACE_URL, f"{fetcher_name}:{url}")` — stable across re-fetches. Fetchers that don't need Playwright set `REQUIRES_PLAYWRIGHT=False` (e.g. `sample`).
 2. **Analyzer** (`app/minute_analyzer.py` → `<plugin>/parsers/`): reads `analyzed=0` rows, runs the plugin's parser, writes `meetings` + `questions` rows, flips `analyzed=1`. QA UUIDs are derived from the parent minute UUID + topic/qa indices, so a re-analysis produces stable IDs.
-3. **Exporter** (`scripts/export_static_data.py`): reads the DB, applies anonymization + party resolution, writes `<out>/data/index.json` (selection-time metadata, includes `data_sources` from the config YAML) + `<out>/data/meetings/<file_name>.json` (full payload per meeting). `out` defaults to `frontend/public` but is overridable via `--out` or `EXPORT_OUTPUT_DIR`.
-4. **GitHub Actions** (in each private operations repo): runs stages 1–3 on its own cron. The framework repo itself only carries a CI workflow (`pytest`).
+3. **Exporter** (`scripts/export_static_data.py`): reads the DB, applies anonymization + party resolution, writes `<out>/data/index.json` (selection-time metadata, includes `data_sources` from the config YAML and `id_aliases`, see below) + `<out>/data/meetings/<file_name>.json` (full payload per meeting). `out` defaults to `frontend/public` but is overridable via `--out` or `EXPORT_OUTPUT_DIR`.
+4. **GitHub Actions** (in each private operations repo): runs stages 1–3 on its own cron. The framework repo itself only carries a CI workflow (`pytest` and the frontend's `npm test`).
 
 ### Per-plugin layout
 Each plugin lives under one of:
@@ -76,6 +77,7 @@ SQLite, one file per assembly (e.g. `db/sample.db`). Schema is defined in two pl
 - `meetings` — one row per parsed file (file_name, date, name, participants JSON)
 - `questions` — one row per QA sequence (uuid, file_name, topic_intro JSON, QA JSON, questioner)
 - `downloaded_minutes_url_helper` — extra metadata (e.g. `questioner_party`, `questioner_name`) keyed by minute URL, used as a fallback for party lookup when the CSV `party_table` doesn't match
+- `qa_id_aliases` — `old_id → new_id` for every `questions` id deleted as a duplicate (`scripts/remove_duplicates.py` records them; `--backfill-from <snapshot.db>` reconstructs them for an earlier run). Browser ratings are keyed by QA id, so never delete `questions` rows without recording an alias, and never renumber existing ids. Logic lives in `utils/qa_aliases.py`.
 
 ### Anonymization
 `Anonymizer` does naive string replacement of every line in the `pii_files` with `***`. Applied at **export time** by `scripts/export_static_data.py`, not at parse time — so raw text in `raw_minutes/` and `questions.QA` JSON inside the DB are **not** anonymized; the exported JSON under `<out>/data/` is.
@@ -85,6 +87,7 @@ SQLite, one file per assembly (e.g. `db/sample.db`). Schema is defined in two pl
 
 - Routing: `svelte-spa-router` hash-based (`#/`, `#/result`, `#/settings`).
 - IndexedDB (`EvalDB` v2): `evaluations` store (legacy keyed by `QA_id`) + `settings` store (theme etc.).
+- On startup `syncEvaluationIds()` (`src/lib/stores.ts`) moves ratings stored under ids listed in `index.json#id_aliases` to the QA that replaced them (`src/lib/idAliases.ts`: the kept QA's own rating wins, else the one on its lowest retired id). Evaluation reads in `src/lib/db.ts` wait for it to finish.
 - Themes are CSS-variable based, switched by `<html data-theme="...">`. Shipped: `plain`, `chat`, `scroll` (縦書き和紙), `hud` (SF/glassmorphism). Add a new theme by extending `src/themes/themes.css` and adding `:global([data-theme='X'])` overrides in components.
 - `src/lib/api.ts` loads `/data/index.json` once and per-meeting JSON on demand from `/data/meetings/<file_name>.json`; the weighted-random "next QA" pick happens client-side. Also exposes `fetchDataSources()` which returns `index.json#data_sources`.
 - `src/lib/config.ts` reads `VITE_DATA_BASE` / `VITE_MUNICIPALITY` / `VITE_ASSEMBLY_NAME` / `VITE_SITE_TAGLINE` / `VITE_PROJECT_REPO_URL` from env, so a fork can repoint and rebrand without touching code. Defaults in `frontend/.env` point at the bundled `sample`.

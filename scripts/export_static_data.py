@@ -3,7 +3,9 @@
 Produces, under ``<out>/data/``:
 
 - ``index.json``    — every QA with the minimal fields needed for client-side
-                      weighted random selection and history rendering.
+                      weighted random selection and history rendering, plus
+                      ``id_aliases`` ({retired QA id: QA id}) so the frontend
+                      can move ratings off ids that no longer exist.
 - ``meetings/<file_name>.json``
                     — full anonymized payload for one meeting.
 
@@ -30,6 +32,7 @@ sys.path.append(str(REPO_ROOT / "app"))
 
 from anonymizer import Anonymizer  # noqa: E402
 from config_loader import load  # noqa: E402
+from utils.qa_aliases import QUESTION_KEY_COLUMNS, load_aliases, resolve_aliases  # noqa: E402
 
 
 def _default_out() -> Path:
@@ -131,21 +134,24 @@ def export(municipality: str, out_root: Path) -> Dict[str, int]:
         """
     )
     rows = cur.fetchall()
+    stored_aliases = load_aliases(conn)
     conn.close()
 
     meetings: Dict[str, Dict[str, Any]] = {}
     index_entries: List[Dict[str, Any]] = []
     # Same key as scripts/remove_duplicates.py. Rows are in id order, so the
     # oldest copy is kept: ratings in users' browsers are keyed by its id.
-    seen_content: set = set()
-    skipped_duplicates = 0
+    # A skipped copy may have been published by an earlier export, so its id
+    # is aliased to the kept one like the ids remove_duplicates.py deletes.
+    kept_by_content: Dict[tuple, int] = {}
+    skipped_aliases: Dict[int, int] = {}
 
     for row in rows:
-        content_key = (row["file_name"], row["topic_intro"], row["QA"], row["questioner"])
-        if content_key in seen_content:
-            skipped_duplicates += 1
+        content_key = tuple(row[col] for col in QUESTION_KEY_COLUMNS)
+        if content_key in kept_by_content:
+            skipped_aliases[row["id"]] = kept_by_content[content_key]
             continue
-        seen_content.add(content_key)
+        kept_by_content[content_key] = row["id"]
 
         questioner = row["questioner"] or ""
         # Priority: parser-extracted party (period-correct, from the meeting's
@@ -217,12 +223,18 @@ def export(municipality: str, out_root: Path) -> Dict[str, int]:
     for stale in existing - written:
         (meetings_dir / stale).unlink()
 
+    # Only aliases that end at an exported QA are useful to the frontend.
+    id_aliases = resolve_aliases(
+        {**stored_aliases, **skipped_aliases}, (entry["id"] for entry in index_entries)
+    )
+
     index_payload = {
         "municipality": municipality,
         "generated_at": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
         "qa_count": len(index_entries),
         "meeting_count": len(meetings),
         "qas": index_entries,
+        "id_aliases": {str(old_id): new_id for old_id, new_id in sorted(id_aliases.items())},
     }
     data_sources = config.get("data_sources")
     if data_sources:
@@ -235,7 +247,8 @@ def export(municipality: str, out_root: Path) -> Dict[str, int]:
     return {
         "qas": len(index_entries),
         "meetings": len(meetings),
-        "skipped_duplicates": skipped_duplicates,
+        "skipped_duplicates": len(skipped_aliases),
+        "id_aliases": len(id_aliases),
     }
 
 
@@ -251,7 +264,8 @@ def main() -> None:
     args = parser.parse_args()
     stats = export(args.municipality, args.out)
     print(
-        f"exported {stats['qas']} QAs across {stats['meetings']} meetings → {args.out}/data"
+        f"exported {stats['qas']} QAs across {stats['meetings']} meetings"
+        f" and {stats['id_aliases']} QA id aliases → {args.out}/data"
     )
     if stats["skipped_duplicates"]:
         print(

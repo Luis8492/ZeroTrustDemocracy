@@ -113,14 +113,15 @@ def test_export_emits_each_question_once(assembly):
     )
     first = _add_question(conn, "qa-1", "質問1")
     second = _add_question(conn, "qa-2", "質問2")
-    _add_question(conn, "qa-1-copy", "質問1")  # same content stored again under a new uuid
+    copy = _add_question(conn, "qa-1-copy", "質問1")  # same content stored again under a new uuid
     conn.commit()
 
     stats = export("dup_assembly", root / "out")
 
-    assert stats == {"qas": 2, "meetings": 1, "skipped_duplicates": 1}
+    assert stats == {"qas": 2, "meetings": 1, "skipped_duplicates": 1, "id_aliases": 1}
     index = json.loads((root / "out" / "data" / "index.json").read_text(encoding="utf-8"))
     assert [q["id"] for q in index["qas"]] == [first, second]
+    assert index["id_aliases"] == {str(copy): first}
     assert {q["questioner_party"] for q in index["qas"]} == {"テスト会派"}
     meeting = json.loads(
         (root / "out" / "data" / "meetings" / "DupFetcher_k_001.json").read_text(encoding="utf-8")

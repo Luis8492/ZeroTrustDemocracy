@@ -16,7 +16,7 @@
   } from 'chartjs-chart-error-bars';
   import { fetchMetaData } from '../lib/api';
   import { listEvaluations, saveEvaluation } from '../lib/db';
-  import { refreshEvaluatedCount } from '../lib/stores';
+  import { refreshEvaluatedCount, syncEvaluationIds } from '../lib/stores';
   import { computeGroupedStats, type GroupStat } from '../lib/stats';
   import type { QAMeta, EvaluationRecord } from '../lib/types';
   import TopicMap from '../components/TopicMap.svelte';
@@ -263,6 +263,8 @@
         await saveEvaluation({ QA_id: id, eval: value, importance });
       }
     }
+    // A CSV exported before a QA was retired still carries its old id.
+    await syncEvaluationIds();
     await refreshEvaluatedCount();
     await load();
   }

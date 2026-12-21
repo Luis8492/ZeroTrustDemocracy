@@ -14,6 +14,12 @@ npm run dev   # http://localhost:8001
 開発時は `public/data/` が `/data` として配信されます。参照先は `VITE_DATA_BASE` で
 変更できます (`src/lib/config.ts`)。
 
+## テスト
+
+```bash
+npm test      # vitest (src/**/*.test.ts)
+```
+
 ## ビルド
 
 ```bash
