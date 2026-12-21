@@ -162,10 +162,24 @@ def save_meta_info(minute, conn):
     participants = minute["meeting"].get("participants", [])
     participants_text = json.dumps(participants, ensure_ascii=False)
     cur = conn.cursor()
+    # meetings has no UNIQUE(file_name), so INSERT OR IGNORE never ignored
+    # anything: every re-analysis of a file added another row. Update the
+    # existing row instead.
     cur.execute(
-        "INSERT OR IGNORE INTO meetings (file_name, date, name, participants) VALUES (?, ?, ?, ?)",
-        (file_name, date, name, participants_text)
+        "SELECT id FROM meetings WHERE file_name = ? ORDER BY id DESC LIMIT 1",
+        (file_name,),
     )
+    existing = cur.fetchone()
+    if existing:
+        cur.execute(
+            "UPDATE meetings SET date = ?, name = ?, participants = ? WHERE id = ?",
+            (date, name, participants_text, existing[0]),
+        )
+    else:
+        cur.execute(
+            "INSERT INTO meetings (file_name, date, name, participants) VALUES (?, ?, ?, ?)",
+            (file_name, date, name, participants_text),
+        )
     conn.commit()
 
 def save_QAs(minute,conn):
@@ -193,6 +207,18 @@ def save_QAs(minute,conn):
                     # Skip QA sequences with no questioner mark (◆)
                     continue
                 QA_text = json.dumps(QA,indent=4,ensure_ascii=False)
+                # The QA uuid derives from the newest minutes row for this
+                # file, so a re-downloaded file yields new uuids and
+                # INSERT OR IGNORE alone would store every QA again. Skip QAs
+                # already stored for this file (same key as
+                # scripts/remove_duplicates.py) so the existing id, which
+                # users' ratings point at, stays the only copy.
+                cur.execute(
+                    "SELECT 1 FROM questions WHERE file_name = ? AND topic_intro = ? AND QA = ? AND questioner = ? LIMIT 1",
+                    (file_name, intro, QA_text, questioner),
+                )
+                if cur.fetchone():
+                    continue
                 qa_uuid = _generate_qa_uuid(minute_uuid, topic_index, qa_index)
                 cur.execute(
                     "INSERT OR IGNORE INTO questions (uuid, file_name, topic_intro, QA, questioner, questioner_party) VALUES (?, ?, ?, ?, ?, ?)",

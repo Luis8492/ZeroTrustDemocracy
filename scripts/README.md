@@ -30,7 +30,9 @@ python scripts/generate_mock_evaluations.py [--db db/sample.db] [-o mock_evaluat
 ### remove_duplicates.py
 
 `minutes` / `meetings` / `downloaded_minutes_url_helper` / `questions` の各
-テーブルから重複行を削除します。
+テーブルから重複行を削除します。同じ内容の行は id が最小 (最も古い) 行を残します。
+ブラウザ側の評価は QA の id で保存されているため、古い id を残せば既存の評価が
+引き続き対応します。
 
 ```bash
 python scripts/remove_duplicates.py [--municipality sample]

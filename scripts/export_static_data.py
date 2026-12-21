@@ -109,16 +109,24 @@ def export(municipality: str, out_root: Path) -> Dict[str, int]:
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     cur = conn.cursor()
+    # One row per question. ``meetings`` and ``minutes`` can hold several rows
+    # for the same file_name (a minute re-downloaded under a new URL, then
+    # re-analyzed), so they are picked by subquery rather than joined: a plain
+    # join emits every question once per meetings row x minutes row.
     cur.execute(
         """
         SELECT q.id, q.uuid, q.questioner, q.questioner_party,
                q.topic_intro, q.QA,
                m.file_name, m.date, m.name,
-               helper.metadata
+               (SELECT helper.metadata
+                  FROM minutes mi
+                  JOIN downloaded_minutes_url_helper helper ON helper.url = mi.url
+                 WHERE mi.file_name = q.file_name
+                 ORDER BY mi.id DESC
+                 LIMIT 1) AS metadata
         FROM questions q
-        JOIN meetings m ON q.file_name = m.file_name
-        LEFT JOIN minutes mi ON q.file_name = mi.file_name
-        LEFT JOIN downloaded_minutes_url_helper helper ON mi.url = helper.url
+        JOIN meetings m
+          ON m.id = (SELECT MAX(id) FROM meetings WHERE file_name = q.file_name)
         ORDER BY m.date, q.id
         """
     )
@@ -127,8 +135,18 @@ def export(municipality: str, out_root: Path) -> Dict[str, int]:
 
     meetings: Dict[str, Dict[str, Any]] = {}
     index_entries: List[Dict[str, Any]] = []
+    # Same key as scripts/remove_duplicates.py. Rows are in id order, so the
+    # oldest copy is kept: ratings in users' browsers are keyed by its id.
+    seen_content: set = set()
+    skipped_duplicates = 0
 
     for row in rows:
+        content_key = (row["file_name"], row["topic_intro"], row["QA"], row["questioner"])
+        if content_key in seen_content:
+            skipped_duplicates += 1
+            continue
+        seen_content.add(content_key)
+
         questioner = row["questioner"] or ""
         # Priority: parser-extracted party (period-correct, from the meeting's
         # own heading) > static CSV lookup > URL-helper metadata. The parser
@@ -214,7 +232,11 @@ def export(municipality: str, out_root: Path) -> Dict[str, int]:
         encoding="utf-8",
     )
 
-    return {"qas": len(index_entries), "meetings": len(meetings)}
+    return {
+        "qas": len(index_entries),
+        "meetings": len(meetings),
+        "skipped_duplicates": skipped_duplicates,
+    }
 
 
 def main() -> None:
@@ -231,6 +253,12 @@ def main() -> None:
     print(
         f"exported {stats['qas']} QAs across {stats['meetings']} meetings → {args.out}/data"
     )
+    if stats["skipped_duplicates"]:
+        print(
+            f"WARN: skipped {stats['skipped_duplicates']} duplicate QA rows; "
+            "run scripts/remove_duplicates.py to clean the DB",
+            file=sys.stderr,
+        )
 
 
 if __name__ == "__main__":
