@@ -1,4 +1,5 @@
 import { DATA_BASE } from './config';
+import type { IdAliases } from './idAliases';
 import type { QA, QAMeta, Speech } from './types';
 
 export interface NextQAEmpty {
@@ -29,6 +30,8 @@ interface IndexFile {
   meeting_count: number;
   data_sources?: DataSource[];
   qas: IndexEntry[];
+  // Retired QA id (as a string key) → id of the QA that replaced it.
+  id_aliases?: Record<string, number>;
 }
 
 interface MeetingQA {
@@ -157,4 +160,20 @@ export function isQA(value: NextQAResponse): value is QA {
 export async function fetchDataSources(): Promise<DataSource[]> {
   const idx = await getIndex();
   return idx.data_sources ?? [];
+}
+
+export interface IdMapping {
+  aliases: IdAliases;
+  liveIds: Set<number>;
+}
+
+/** index.json#id_aliases plus the ids of every published QA. */
+export async function fetchIdMapping(): Promise<IdMapping> {
+  const idx = await getIndex();
+  const aliases = new Map<number, number>();
+  for (const [oldId, newId] of Object.entries(idx.id_aliases ?? {})) {
+    const from = Number(oldId);
+    if (Number.isInteger(from) && Number.isInteger(newId)) aliases.set(from, newId);
+  }
+  return { aliases, liveIds: new Set(idx.qas.map((q) => q.id)) };
 }

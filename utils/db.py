@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from sqlite3 import Connection
 
+from utils.qa_aliases import ALIAS_TABLE_SQL
+
 
 SCHEMA_STATEMENTS: tuple[str, ...] = (
     """
@@ -43,6 +45,7 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         questioner_party TEXT
     )
     """,
+    ALIAS_TABLE_SQL,
 )
 
 

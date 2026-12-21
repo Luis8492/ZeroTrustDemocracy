@@ -4,6 +4,7 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from config_loader import load
+from utils.qa_aliases import ALIAS_TABLE_SQL
 
 
 def init_db(municipality: str = "sample"):
@@ -57,6 +58,8 @@ CREATE TABLE IF NOT EXISTS questions (
 )
 """
     )
+    # Retired QA ids -> the QA that replaced them (see utils/qa_aliases.py).
+    cur.execute(ALIAS_TABLE_SQL)
     conn.commit()
     conn.close()
 

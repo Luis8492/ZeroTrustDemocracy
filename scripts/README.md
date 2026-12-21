@@ -31,11 +31,21 @@ python scripts/generate_mock_evaluations.py [--db db/sample.db] [-o mock_evaluat
 
 `minutes` / `meetings` / `downloaded_minutes_url_helper` / `questions` の各
 テーブルから重複行を削除します。同じ内容の行は id が最小 (最も古い) 行を残します。
-ブラウザ側の評価は QA の id で保存されているため、古い id を残せば既存の評価が
-引き続き対応します。
+
+ブラウザ側の評価は QA の id で保存されているため、`questions` から消した id は
+`qa_id_aliases` テーブルに「消した id → 残した id」として記録します。エクスポート時に
+`index.json` の `id_aliases` として配信され、フロントエンドが起動時に旧 id の評価を
+残した QA へ付け替えます。既存の QA id は変わりません。
 
 ```bash
 python scripts/remove_duplicates.py [--municipality sample]
+```
+
+対応表を記録しない旧版で重複を削除済みの DB は、削除前の DB のコピーと比べて
+対応表を後から作れます (消えた id ごとに、同じ内容の現存 QA の最小 id を対応させる):
+
+```bash
+python scripts/remove_duplicates.py --municipality <name> --backfill-from <削除前の DB>
 ```
 
 ### remove_non_question_qas.py
@@ -53,7 +63,9 @@ python scripts/remove_non_question_qas.py [municipality]   # 省略時 sample
 SQLite から `frontend/public/data/` (または `--out` 指定先 / `EXPORT_OUTPUT_DIR`)
 配下に静的 JSON (index + 会議別) を出力します。匿名化と政党解決はここで
 適用されます。`index.json` には YAML config の `data_sources:` が転載され、
-フロントエンドのフッター/Aboutに描画されます。
+フロントエンドのフッター/Aboutに描画されます。また `id_aliases`
+(`{"旧 id": 新 id}`) に `qa_id_aliases` テーブルと、エクスポート時に読み飛ばした
+重複行の id を、配信する QA の id に解決して出力します。
 
 ```bash
 python scripts/export_static_data.py [--municipality sample] [--out <dir>]

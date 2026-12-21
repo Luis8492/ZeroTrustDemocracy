@@ -122,7 +122,7 @@ npm run dev
 # => http://localhost:8001/  (data は frontend/public/data/ から配信)
 ```
 
-`pytest` で 18 テスト (sample + framework) が pass することを確認できます。
+`pytest` (sample + framework) と `cd frontend && npm test` (フロントエンド) が pass することを確認できます。
 
 ---
 

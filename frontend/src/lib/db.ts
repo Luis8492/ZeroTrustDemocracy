@@ -1,4 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { planEvaluationMigration, type IdAliases } from './idAliases';
 import type { EvaluationRecord, ThemeName } from './types';
 
 interface ZTDDB extends DBSchema {
@@ -45,23 +46,60 @@ export function getDB(): Promise<IDBPDatabase<ZTDDB>> {
   return dbPromise;
 }
 
+// Reads of the evaluations wait for this while ratings are being moved off
+// retired QA ids, so no page counts or lists a rating under an id that is no
+// longer published (and then offers its QA again as unrated).
+let evaluationsSettled: Promise<void> = Promise.resolve();
+
+export function holdEvaluationReads(task: Promise<unknown>): void {
+  const previous = evaluationsSettled;
+  evaluationsSettled = previous.then(() => task).then(
+    () => undefined,
+    () => undefined,
+  );
+}
+
+/**
+ * Move ratings stored under retired QA ids to the QA that replaced them
+ * (see planEvaluationMigration for which rating a QA keeps), in one
+ * transaction. Returns how many retired ids were cleared.
+ */
+export async function applyIdAliases(
+  aliases: IdAliases,
+  liveIds: ReadonlySet<number>,
+): Promise<number> {
+  const db = await getDB();
+  const tx = db.transaction('evaluations', 'readwrite');
+  const records = await tx.store.getAll();
+  const { put, remove } = planEvaluationMigration(records, aliases, liveIds);
+  await Promise.all([
+    ...remove.map((id) => tx.store.delete(id)),
+    ...put.map((record) => tx.store.put(record)),
+    tx.done,
+  ]);
+  return remove.length;
+}
+
 export async function saveEvaluation(record: EvaluationRecord): Promise<void> {
   const db = await getDB();
   await db.put('evaluations', record);
 }
 
 export async function listEvaluatedIDs(): Promise<number[]> {
+  await evaluationsSettled;
   const db = await getDB();
   const all = await db.getAll('evaluations');
   return all.map((e) => e.QA_id);
 }
 
 export async function listEvaluations(): Promise<EvaluationRecord[]> {
+  await evaluationsSettled;
   const db = await getDB();
   return db.getAll('evaluations');
 }
 
 export async function countEvaluations(): Promise<number> {
+  await evaluationsSettled;
   const db = await getDB();
   return db.count('evaluations');
 }
