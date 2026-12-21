@@ -1,0 +1,28 @@
+# Keep pinned dependencies from silently going stale.
+# requirements.txt pins exact versions, so nothing (security fixes included,
+# and the Chromium build bundled with Playwright) updates unless bumped here.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: tuesday
+      time: "09:00"
+      timezone: Asia/Tokyo
+    open-pull-requests-limit: 5
+    groups:
+      # One PR for all minor/patch bumps; major bumps get their own PRs.
+      python-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: tuesday
+      time: "09:00"
+      timezone: Asia/Tokyo
+    groups:
+      github-actions:
+        patterns: ["*"]
